@@ -212,6 +212,22 @@ test('M6b & G2: grounded /ask answers accurately, refuses unsupported Qs, and in
   assert.equal(refusedQ.status, 200);
   assert.match(refusedQ.body.answer, /cannot answer|only answer/i);
 
+  // Top scorer intents must NOT fall into generic scoreline branch
+  for (const question of [
+    'Who is the top scorer?',
+    'Who is the leading run scorer?',
+    'Who has the most runs?',
+  ]) {
+    const res = await jsonRequest('/api/matches/demo/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.body.answer, /top scorer|joint top scorers/i);
+    assert.match(res.body.answer, /R\. Sharma/);
+    assert.match(res.body.answer, /14 runs?/);
+  }
+
   for (let i = 0; i < 5; i += 1) {
     await jsonRequest(
       '/api/matches/demo/simulate',

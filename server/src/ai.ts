@@ -299,6 +299,54 @@ export async function answerMatchQuestion(
     };
   }
 
+  // Check top scorer / batter intent BEFORE generic "score" substring matching
+  // (since "top scorer" and "leading run scorer" contain "score").
+  const isTopScorerQuery =
+    /\b(top\s*scorer|leading\s*(run\s*)?scorer|highest\s*scorer|most\s*runs|top\s*batter|top\s*batsman|leading\s*batter|who\s+scored\s+(the\s+)?most|batter|batsman)\b/i.test(
+      q
+    );
+  if (isTopScorerQuery) {
+    const scopeBalls =
+      q.includes('this innings') || q.includes('current innings')
+        ? balls.filter((b) => Number(b.innings) === Number(state.currentInnings))
+        : balls;
+    const totals = new Map<string, { name: string; runs: number; balls: number; fours: number; sixes: number }>();
+    for (const ball of scopeBalls) {
+      const name = ball.batter || 'Batter';
+      const entry = totals.get(name) || { name, runs: 0, balls: 0, fours: 0, sixes: 0 };
+      entry.runs += Number(ball.runsOffBat ?? ball.runs_off_bat ?? 0);
+      const extraType = ball.extraType ?? ball.extra_type;
+      if (extraType !== 'wide') entry.balls += 1;
+      const offBat = Number(ball.runsOffBat ?? ball.runs_off_bat ?? 0);
+      if (offBat === 4 && !ball.isWicket && !ball.is_wicket) entry.fours += 1;
+      if (offBat === 6 && !ball.isWicket && !ball.is_wicket) entry.sixes += 1;
+      totals.set(name, entry);
+    }
+    const ranked = Array.from(totals.values()).sort(
+      (a, b) => b.runs - a.runs || a.balls - b.balls || a.name.localeCompare(b.name)
+    );
+    const top = ranked[0];
+    if (!top) {
+      return { answer: 'No batter statistics are recorded yet.', source: 'deterministic' };
+    }
+    const scopeLabel =
+      q.includes('this innings') || q.includes('current innings')
+        ? `in innings ${state.currentInnings}`
+        : 'in this match';
+    const tied = ranked.filter((b) => b.runs === top.runs);
+    if (tied.length > 1) {
+      const names = tied.map((b) => `${b.name} (${b.runs} off ${b.balls})`).join(' and ');
+      return {
+        answer: `Joint top scorers ${scopeLabel}: ${names}.`,
+        source: 'deterministic',
+      };
+    }
+    return {
+      answer: `Top scorer ${scopeLabel} is ${top.name} with ${top.runs} run${top.runs === 1 ? '' : 's'} off ${top.balls} ball${top.balls === 1 ? '' : 's'} (${top.fours}×4, ${top.sixes}×6).`,
+      source: 'deterministic',
+    };
+  }
+
   if (q.includes('score') || q.includes('total') || q.includes('summary') || q.includes('status')) {
     const base = `${state.score.battingTeam} are ${state.score.runs}/${state.score.wickets} in ${state.score.overs} overs (RR ${state.score.runRate}).`;
     if (state.resultText) return { answer: `${base} Result: ${state.resultText}.`, source: 'deterministic' };
@@ -379,17 +427,6 @@ export async function answerMatchQuestion(
     }
     return {
       answer: `${state.score.battingTeam} have bowled/faced ${state.score.overs} overs in innings ${state.currentInnings} (${state.score.runs}/${state.score.wickets}).`,
-      source: 'deterministic',
-    };
-  }
-
-  if (q.includes('batter') || q.includes('batsman') || q.includes('top scorer') || q.includes('most runs')) {
-    const top = Object.values(activeInn.batters).sort((a, b) => b.runs - a.runs)[0];
-    if (!top) {
-      return { answer: 'No batter statistics are recorded yet.', source: 'deterministic' };
-    }
-    return {
-      answer: `Top scorer in innings ${state.currentInnings} is ${top.name} with ${top.runs} run${top.runs === 1 ? '' : 's'} off ${top.balls} ball${top.balls === 1 ? '' : 's'} (${top.fours}×4, ${top.sixes}×6).`,
       source: 'deterministic',
     };
   }
