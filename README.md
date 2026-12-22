@@ -88,6 +88,64 @@ All request/response and WebSocket event payloads are typed in `server/src/types
 | **Bonus** | Wicket browser notifications, offline-capable scorecard PWA (`sw.js` + `localStorage`), voice "Ask the Match" (Web Speech API) | Complete |
 | **TS** | TypeScript (`strict: false`) across `/server` and `/client` with `tsx` / `tsc` build scripts and typed WS/API payloads | Complete |
 
+## Deployment (Render / Docker + Vercel)
+
+Deployment configs are included without altering the local dev setup or API/WS contract:
+
+- **Backend (Render Blueprint):** [render.yaml](render.yaml) builds [server/Dockerfile](server/Dockerfile) (Node 24 multi-stage build), mounts a 1 GB persistent disk at `/app/server/data` for SQLite, and checks `/api/health`.
+- **Frontend (Vercel):** [client/vercel.json](client/vercel.json) builds the Vite app (`npm run build` → `dist`), adds SPA rewrites, and disables aggressive caching for `/sw.js`.
+
+### Step 1: Deploy Backend on Render
+1. In Render, click **New → Blueprint** and connect `https://github.com/karunya666/krikbuzz-live.git`.
+2. Render reads `render.yaml` and creates `krikbuzz-live-api` with:
+   - Auto-generated `JWT_SECRET`
+   - Persistent disk mounted at `/app/server/data`
+   - Health check path `/api/health`
+3. After the deploy finishes, note your backend URL (e.g., `https://krikbuzz-live-api.onrender.com`).
+4. Verify health: `GET https://<your-backend>/api/health` → `{ "status": "ok", "pubsub": "memory" }`.
+
+### Step 2: Deploy Frontend on Vercel
+1. In Vercel, click **Add New → Project** and import `karunya666/krikbuzz-live`.
+2. Set **Root Directory** to `client`.
+3. Set these Environment Variables before clicking **Deploy**:
+   - `VITE_API_URL=https://<your-render-service>.onrender.com`
+   - `VITE_WS_URL=wss://<your-render-service>.onrender.com`
+4. Copy the live Vercel URL (e.g., `https://krikbuzz-live.vercel.app`).
+
+### Step 3: Wire CORS on Backend
+In your Render dashboard, update `CORS_ORIGIN` to your exact Vercel URL (comma-separated if adding preview/custom domains, no trailing slash required):
+```text
+CORS_ORIGIN=https://<your-vercel-app>.vercel.app
+```
+Render automatically restarts the service. Both REST CORS and WebSocket `verifyClient` origin checks enforce `CORS_ORIGIN` (while allowing `*` or missing origins such as health checks).
+
+### Reverse-Proxy & Optional Env Vars
+| Service | Variable | Required | Value / Notes |
+| :--- | :--- | :--- | :--- |
+| Render (`/server`) | `NODE_ENV` | Yes | `production` |
+| Render (`/server`) | `PORT` | Yes | `4000` (or host-assigned port) |
+| Render (`/server`) | `JWT_SECRET` | Yes | Strong random secret (`generateValue: true` in `render.yaml`) |
+| Render (`/server`) | `CORS_ORIGIN` | Yes | Exact Vercel origin(s), comma-separated |
+| Render (`/server`) | `SQLITE_PATH` | Yes | `/app/server/data/krikbuzz.sqlite` |
+| Render (`/server`) | `SIMULATOR_ENABLED` | No | `true` |
+| Render (`/server`) | `SIMULATOR_INTERVAL_MS` | No | `2500` |
+| Render (`/server`) | `DEMO_OVERS_PER_INNINGS` | No | `5` |
+| Render (`/server`) | `AI_PROVIDER` | No | `auto` (`groq`, `gemini`, or `auto`) |
+| Render (`/server`) | `REDIS_URL` | No | Leave blank for in-memory fallback |
+| Render (`/server`) | `GROQ_API_KEY` | No | Optional; blank uses deterministic grounded fallback |
+| Render (`/server`) | `GEMINI_API_KEY` | No | Optional; blank uses deterministic grounded fallback |
+| Vercel (`/client`) | `VITE_API_URL` | Yes | `https://<your-backend>` |
+| Vercel (`/client`) | `VITE_WS_URL` | Yes | `wss://<your-backend>` |
+
+### Docker Local / Alternative Host (Railway, Fly, VPS)
+```bash
+docker build -f server/Dockerfile -t krikbuzz-live-server .
+docker run -p 4000:4000 -v krikbuzz_data:/app/server/data \
+  -e JWT_SECRET=replace-with-strong-secret \
+  -e CORS_ORIGIN=http://localhost:5173 \
+  krikbuzz-live-server
+```
+
 ## AI Usage Log
 
 - **Optional external LLM providers**: Supports Groq (`GROQ_API_KEY`) and Gemini (`GEMINI_API_KEY`) via direct HTTP calls with a 5s timeout. Zero secrets are committed anywhere in the repo.
