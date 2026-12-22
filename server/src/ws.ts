@@ -21,12 +21,32 @@ export function attachWebSocketServer({
   server,
   db,
   pubsub,
+  corsOrigin = '*',
 }: {
   server: http.Server;
   db: KrikbuzzDB;
   pubsub: PubSubAdapter;
+  corsOrigin?: string;
 }) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const allowedOrigins =
+    corsOrigin === '*'
+      ? null
+      : corsOrigin
+          .split(',')
+          .map((s) => s.trim().replace(/\/$/, ''))
+          .filter(Boolean);
+
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    perMessageDeflate: false,
+    verifyClient: ({ origin }, done) => {
+      if (!allowedOrigins || !origin) return done(true);
+      const normalized = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes(normalized)) return done(true);
+      return done(false, 403, 'Origin not allowed');
+    },
+  });
   const clientsByMatch = new Map<string, Set<ClientCtx>>();
   const unsubByMatch = new Map<string, () => Promise<void>>();
 

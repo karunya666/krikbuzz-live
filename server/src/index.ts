@@ -18,7 +18,7 @@ export async function createKrikbuzzServer(overrides: Partial<AppConfig> = {}) {
   const engine = createMatchEngine({ db, pubsub, config });
   const app = createApp({ db, pubsub, engine, config });
   const server = http.createServer(app);
-  const wsHub = attachWebSocketServer({ server, db, pubsub });
+  const wsHub = attachWebSocketServer({ server, db, pubsub, corsOrigin: config.corsOrigin });
 
   return {
     config,

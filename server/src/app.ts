@@ -20,10 +20,25 @@ export function createApp({
   config: AppConfig;
 }) {
   const app = express();
+  // Trust reverse proxy headers (Render, Railway, Fly, Nginx)
+  app.set('trust proxy', 1);
+
+  const allowedOrigins =
+    config.corsOrigin === '*'
+      ? null
+      : config.corsOrigin
+          .split(',')
+          .map((s) => s.trim().replace(/\/$/, ''))
+          .filter(Boolean);
 
   app.use(
     cors({
-      origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(',').map((s) => s.trim()),
+      origin(origin, callback) {
+        if (!allowedOrigins || !origin) return callback(null, true);
+        const normalized = origin.replace(/\/$/, '');
+        if (allowedOrigins.includes(normalized)) return callback(null, true);
+        return callback(null, false);
+      },
       credentials: true,
     })
   );
